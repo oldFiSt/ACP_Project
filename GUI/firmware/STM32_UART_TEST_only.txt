@@ -1,0 +1,67 @@
+STM32F103RB -> Qt Creator : MINIMAL TEST OF REAL UART LINK
+======================================================
+This test sends GENERATED voltage values, not ADS1220 measurements.
+Use these fragments in your EXISTING CubeMX-generated main.c.
+DO NOT replace the whole main.c. Keep HAL, GPIO, SPI1 initialization.
+
+1. In STM32CubeMX: USART2 -> Asynchronous; PA2=TX, PA3=RX;
+   Baud 115200, data 8 bits, parity none, stop 1, flow control none.
+   Generate code. Ensure MX_USART2_UART_Init() is called inside main().
+   On NUCLEO-F103RB USART2 goes to ST-LINK Virtual COM Port by default.
+
+2. In main.c, section USER CODE BEGIN Includes:
+
+#include <stdio.h>
+#include <stdint.h>
+
+3. In USER CODE BEGIN 2:
+   Remove/comment the PREVIOUS USER ADC test that might block execution
+   or call Error_Handler(). The test needs no ADS1220 transactions.
+   Do not delete CubeMX-generated initialization calls.
+
+4. In USER CODE BEGIN 3, INSIDE existing while (1), put exactly:
+
+    static int32_t test_ain0_uv = 500000;
+    static int32_t test_step_uv = 25000;
+    const int32_t test_ain1_uv = 250000;
+    char uart_line[80];
+
+    int n = snprintf(uart_line, sizeof(uart_line), "%lu,%ld,%ld\n",
+                     (unsigned long)HAL_GetTick(),
+                     (long)test_ain0_uv,
+                     (long)test_ain1_uv);
+
+    if (n > 0 && n < (int)sizeof(uart_line)) {
+        HAL_UART_Transmit(&huart2,
+                          (uint8_t *)uart_line,
+                          (uint16_t)n,
+                          100);
+    }
+
+    test_ain0_uv += test_step_uv;
+    if (test_ain0_uv >= 1500000) test_step_uv = -25000;
+    if (test_ain0_uv <=  500000) test_step_uv =  25000;
+
+    HAL_Delay(100);
+
+5. Build AND flash firmware on NUCLEO-F103RB.
+   Do not leave STM32 stopped at a breakpoint. Finish debugging
+   or press Continue so that while(1) keeps sending data.
+
+6. Windows Device Manager -> Ports (COM & LPT): find STLink VCP,
+   e.g. COM5 (your number may differ). Close any serial monitor
+   that has the same port open.
+
+7. Open CMakeLists.txt in Qt Creator, use Qt6 Desktop with SerialPort,
+   build and run. Click Update COM -> choose STLink port -> Connect.
+   Within seconds receive AIN0 changing between 0.5 and 1.5 V,
+   AIN1 0.25 V, a graph and a last raw UART packet.
+
+8. COM protocol: "stm32_time_ms,ain0_microvolts,ain1_microvolts\n"
+   Example: "200,525000,250000\n" => 0.525 and 0.250 V.
+   These are fabricated on STM32 and do not depend on AIN wiring.
+
+LATER: Replace generated values with ADS1220 read values but preserve
+UART message format so the same Qt GUI works without modification.
+The oscilloscope usually only observes a signal. To supply an input,
+use a function generator (separate or built-in to the oscilloscope).
